@@ -1,8 +1,15 @@
 // Survsay - service_worker.js
 // Handles Gemini API calls from extension context (bypasses page CSP)
 
-const GEMINI_API_KEY = 'AIzaSyCVLllZy_gnW44L5wkL9lXCeYqE2la6xRs';
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent';
+
+async function getGeminiApiKey() {
+  return new Promise((resolve) => {
+    chrome.storage.sync.get({ geminiApiKey: '' }, (settings) => {
+      resolve(settings.geminiApiKey);
+    });
+  });
+}
 
 // Handle messages from content scripts
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -27,7 +34,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 async function callGemini(prompt) {
-  const response = await fetch(`${GEMINI_API_URL}?key=${GEMINI_API_KEY}`, {
+  const apiKey = await getGeminiApiKey();
+  if (!apiKey) {
+    throw new Error('Gemini API key not configured. Add it in extension settings.');
+  }
+
+  const response = await fetch(`${GEMINI_API_URL}?key=${apiKey}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

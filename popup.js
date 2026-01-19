@@ -9,6 +9,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const resetButton = document.getElementById('reset-settings');
     const apiKeyInput = document.getElementById('elevenlabs-api-key');
     const apiKeyStatus = document.getElementById('api-key-status');
+    const geminiKeyInput = document.getElementById('gemini-api-key');
+    const geminiKeyStatus = document.getElementById('gemini-key-status');
 
     const DEFAULTS = {
         micEnabled: true,
@@ -18,7 +20,8 @@ document.addEventListener('DOMContentLoaded', () => {
         rewriteTone: 'original',
         rewriteLength: 'original',
         simplifyMode: false,
-        elevenlabsApiKey: ''
+        elevenlabsApiKey: '',
+        geminiApiKey: ''
     };
 
     // --- Dropdown helpers ---
@@ -80,16 +83,16 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('click', closeAllDropdowns);
 
     // Update API key status display
-    function updateApiKeyStatus(key) {
+    function updateApiKeyStatus(key, statusEl) {
         if (!key) {
-            apiKeyStatus.textContent = 'Required for voice transcription';
-            apiKeyStatus.className = 'api-key-status';
+            statusEl.textContent = 'Required';
+            statusEl.className = 'api-key-status';
         } else if (key.length < 20) {
-            apiKeyStatus.textContent = 'Key looks too short';
-            apiKeyStatus.className = 'api-key-status invalid';
+            statusEl.textContent = 'Key looks too short';
+            statusEl.className = 'api-key-status invalid';
         } else {
-            apiKeyStatus.textContent = 'Key saved ✓';
-            apiKeyStatus.className = 'api-key-status valid';
+            statusEl.textContent = 'Key saved ✓';
+            statusEl.className = 'api-key-status valid';
         }
     }
 
@@ -104,10 +107,14 @@ document.addEventListener('DOMContentLoaded', () => {
             setDropdownValue('rewrite-tone', settings.rewriteTone);
             setDropdownValue('rewrite-length', settings.rewriteLength);
             
-            // Load API key
+            // Load API keys
             if (apiKeyInput) {
                 apiKeyInput.value = settings.elevenlabsApiKey || '';
-                updateApiKeyStatus(settings.elevenlabsApiKey);
+                updateApiKeyStatus(settings.elevenlabsApiKey, apiKeyStatus);
+            }
+            if (geminiKeyInput) {
+                geminiKeyInput.value = settings.geminiApiKey || '';
+                updateApiKeyStatus(settings.geminiApiKey, geminiKeyStatus);
             }
         });
     }
@@ -136,13 +143,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Save API key separately (with debounce)
     let apiKeySaveTimeout = null;
-    function saveApiKey() {
+    function saveApiKey(inputEl, storageKey, statusEl) {
         clearTimeout(apiKeySaveTimeout);
         apiKeySaveTimeout = setTimeout(() => {
-            const key = apiKeyInput.value.trim();
-            chrome.storage.sync.set({ elevenlabsApiKey: key }, () => {
-                console.log('Survsay: API key saved.');
-                updateApiKeyStatus(key);
+            const key = inputEl.value.trim();
+            chrome.storage.sync.set({ [storageKey]: key }, () => {
+                console.log('Survsay: API key saved:', storageKey);
+                updateApiKeyStatus(key, statusEl);
             });
         }, 500);
     }
@@ -176,9 +183,12 @@ document.addEventListener('DOMContentLoaded', () => {
     rewriteLengthDD.addEventListener('change', saveSettings);
     resetButton.addEventListener('click', resetSettings);
     
-    // API key input listener
+    // API key input listeners
     if (apiKeyInput) {
-        apiKeyInput.addEventListener('input', saveApiKey);
+        apiKeyInput.addEventListener('input', () => saveApiKey(apiKeyInput, 'elevenlabsApiKey', apiKeyStatus));
+    }
+    if (geminiKeyInput) {
+        geminiKeyInput.addEventListener('input', () => saveApiKey(geminiKeyInput, 'geminiApiKey', geminiKeyStatus));
     }
 
     // Listen for CSP block messages from the content script

@@ -298,6 +298,24 @@
       </div>
 
       <div class="settings-group">
+        <div class="subsection-title">Google Gemini API</div>
+        <div class="setting-vertical">
+          <label for="gemini-api-key">API Key</label>
+          <input
+            type="password"
+            id="gemini-api-key"
+            class="api-key-input"
+            placeholder="Enter your Gemini API key"
+            style="width: 100%"
+          />
+          <div id="gemini-key-status" class="api-key-status"></div>
+          <div class="api-key-help">
+            Get your key at <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a> (free)
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-group">
         <div class="setting">
           <label for="floating-mic-toggle">Enable Floating Mic</label>
           <label class="toggle-switch">
