@@ -96,30 +96,8 @@ function init() {
         chrome.storage.sync.get({ micEnabled: true }, (settings) => {
             if (settings.micEnabled) {
                 attachMicsToForms();
-
-                // Listen for Firebase ready signal via postMessage
-                let firebaseReady = false;
-                const onFirebaseReadyMessage = (event) => {
-                    if (event.data && event.data.action === 'SURVSAY_FIREBASE_READY') {
-                        console.log('Survsay: Firebase injector confirmed ready via postMessage');
-                        firebaseReady = true;
-                        window.removeEventListener('message', onFirebaseReadyMessage);
-                    }
-                };
-                window.addEventListener('message', onFirebaseReadyMessage);
-
-                setTimeout(() => {
-                    window.removeEventListener('message', onFirebaseReadyMessage);
-                    if (!firebaseReady) {
-                        console.warn('Survsay: Firebase injector failed to load, likely due to CSP. Disabling mics.');
-                        removeAllMics();
-                        chrome.runtime.sendMessage({ type: 'CSP_BLOCKED' });
-                    }
-                    resolve();
-                }, 5000);
-            } else {
-                resolve();
             }
+            resolve();
         });
     });
 }
@@ -453,25 +431,19 @@ async function processTextWithFirebase(transcription) {
     const context = getSurroundingText(recordingState.activeForm);
 
     try {
-        const firebaseResult = await new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error('Firebase extraction timeout')), 30000);
-            
-            const onFirebaseResponse = (e) => {
-                if (e.data.action === 'SURVSAY_FIREBASE_EXTRACTION_RESULT') {
-                    clearTimeout(timeout);
-                    window.removeEventListener('message', onFirebaseResponse);
-                    if (e.data.result) {
-                        resolve(e.data.result);
-                    } else {
-                        reject(new Error(e.data.error || 'Unknown Firebase extraction error'));
-                    }
-                }
-            };
-            window.addEventListener('message', onFirebaseResponse);
-            window.postMessage({ action: 'SURVSAY_PROCESS_TEXT_FIREBASE', text: transcription, schema, context }, '*');
+        // Call service worker directly (bypasses page CSP)
+        const response = await chrome.runtime.sendMessage({
+            type: 'EXTRACT_FORM_DATA',
+            text: transcription,
+            schema,
+            context
         });
         
-        fillForm(firebaseResult, recordingState.activeForm);
+        if (response && response.success) {
+            fillForm(response.result, recordingState.activeForm);
+        } else {
+            throw new Error(response?.error || 'Extraction failed');
+        }
         hideBusy();
     } catch (error) {
         console.error("Survsay: Firebase text processing failed:", error);
@@ -866,28 +838,20 @@ async function handleRewrite(field, button) {
     let rewrittenText = null;
 
     try {
-        const firebasePromise = new Promise((resolve, reject) => {
-            const channel = `survsay_rewrite_firebase_resp_${Math.random().toString(36).slice(2)}`;
-            const timeout = setTimeout(() => reject(new Error('Firebase rewrite timeout')), 15000);
-            
-            const onFirebaseResponse = (e) => {
-                if (e.data.action === 'SURVSAY_FIREBASE_REWRITE_RESULT' && e.data.channel === channel) {
-                    clearTimeout(timeout);
-                    window.removeEventListener('message', onFirebaseResponse);
-                    if (e.data.result) {
-                        resolve(e.data.result);
-                    } else {
-                        reject(new Error(e.data.error || 'Unknown Firebase rewrite error'));
-                    }
-                }
-            };
-            window.addEventListener('message', onFirebaseResponse);
-            window.postMessage({ action: 'SURVSAY_REWRITE_TEXT_FIREBASE', text: sanitizedText, tone: rewriteTone, length: rewriteLength, context: fieldContext, channel }, '*');
+        // Call service worker directly (bypasses page CSP)
+        const response = await chrome.runtime.sendMessage({
+            type: 'REWRITE_TEXT',
+            text: sanitizedText,
+            tone: rewriteTone,
+            length: rewriteLength,
+            context: fieldContext
         });
         
-        rewrittenText = await firebasePromise;
+        if (response && response.success) {
+            rewrittenText = response.result;
+        }
     } catch (error) {
-        console.error("Survsay: Firebase rewrite failed.", error);
+        console.error("Survsay: Rewrite failed:", error);
     }
 
     button.style.transform = 'rotate(0deg)';
@@ -969,31 +933,18 @@ async function simplifyFormLabel(labelElement) {
     let simplifiedText = null;
 
     try {
-        simplifiedText = await new Promise((resolve, reject) => {
-            const channel = `survsay_simplify_fb_${Math.random().toString(36).slice(2)}`;
-            const timeout = setTimeout(() => reject(new Error('Simplification timeout')), 15000);
-            
-            const onResponse = (e) => {
-                if (e.data.action === 'SURVSAY_FIREBASE_REWRITE_RESULT' && e.data.channel === channel) {
-                    clearTimeout(timeout);
-                    window.removeEventListener('message', onResponse);
-                    if (e.data.result) {
-                        resolve(e.data.result);
-                    } else {
-                        reject(new Error(e.data.error || 'Unknown error'));
-                    }
-                }
-            };
-            window.addEventListener('message', onResponse);
-            window.postMessage({
-                action: 'SURVSAY_REWRITE_TEXT_FIREBASE',
-                text: originalText,
-                tone: 'friendly',
-                length: 'shorter',
-                context: { instructions: 'Make this very simple and clear for people with ADHD and dyslexia' },
-                channel
-            }, '*');
+        // Call service worker directly (bypasses page CSP)
+        const response = await chrome.runtime.sendMessage({
+            type: 'REWRITE_TEXT',
+            text: originalText,
+            tone: 'friendly',
+            length: 'shorter',
+            context: { instructions: 'Make this very simple and clear for people with ADHD and dyslexia' }
         });
+        
+        if (response && response.success) {
+            simplifiedText = response.result;
+        }
     } catch (error) {
         console.error('Survsay: Simplification failed:', error);
     }
@@ -1119,19 +1070,7 @@ function main() {
 }
 
 if (typeof process === 'undefined' || process.env.NODE_ENV !== 'test') {
-    // Inject Firebase injector for LLM capabilities (extraction, rewriting, simplification)
-    (function () {
-        if (!window.__survsay_firebase_injected) {
-            window.__survsay_firebase_injected = true;
-            const script = document.createElement('script');
-            script.src = chrome.runtime.getURL('firebase-injector.js');
-            script.onload = () => {
-                console.log('Survsay: Firebase injector loaded for LLM processing');
-            };
-            document.head.appendChild(script);
-        }
-    })();
-    
+    // No need to inject firebase-injector anymore - service worker handles LLM calls
     setTimeout(() => {
         main();
     }, 100);
