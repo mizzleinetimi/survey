@@ -432,6 +432,7 @@ async function processTextWithFirebase(transcription) {
 
     try {
         // Call service worker directly (bypasses page CSP)
+        console.log('Survsay: Sending extraction request to service worker...');
         const response = await chrome.runtime.sendMessage({
             type: 'EXTRACT_FORM_DATA',
             text: transcription,
@@ -439,7 +440,10 @@ async function processTextWithFirebase(transcription) {
             context
         });
         
+        console.log('Survsay: Service worker response:', response);
+        
         if (response && response.success) {
+            console.log('Survsay: Extracted data:', JSON.stringify(response.result, null, 2));
             fillForm(response.result, recordingState.activeForm);
         } else {
             throw new Error(response?.error || 'Extraction failed');
@@ -454,12 +458,94 @@ async function processTextWithFirebase(transcription) {
 function analyzeForm(form) {
     if (!form) return null;
     const fields = [];
-    form.querySelectorAll('input, textarea, select').forEach(input => {
-        if (input.type === 'hidden' || input.type === 'submit') return;
-        const label = document.querySelector(`label[for="${input.id}"]`) || input.closest('label');
-        fields.push({ name: input.name || input.id, type: input.tagName.toLowerCase(), inputType: input.type, label: label ? label.textContent.trim() : '' });
+    const seenLabels = new Set();
+    
+    // Detect if this is a Google Form
+    const isGoogleForm = window.location.hostname.includes('google.com') && 
+                         (window.location.pathname.includes('/forms/') || 
+                          document.querySelector('[data-params]'));
+    
+    form.querySelectorAll('input, textarea, select').forEach((input, index) => {
+        if (input.type === 'hidden' || input.type === 'submit' || input.type === 'button') return;
+        
+        // Get label text - this is the primary identifier for matching
+        let labelText = '';
+        
+        // Method 1: Standard label association
+        if (input.id) {
+            const label = document.querySelector(`label[for="${input.id}"]`);
+            if (label) labelText = label.textContent.trim();
+        }
+        
+        // Method 2: Parent label
+        if (!labelText) {
+            const parentLabel = input.closest('label');
+            if (parentLabel) {
+                // Get text content excluding the input itself
+                const clone = parentLabel.cloneNode(true);
+                clone.querySelectorAll('input, textarea, select').forEach(el => el.remove());
+                labelText = clone.textContent.trim();
+            }
+        }
+        
+        // Method 3: Google Forms specific - look for question title
+        if (!labelText && isGoogleForm) {
+            // Try multiple Google Forms selectors
+            const questionContainer = input.closest('[data-params]') || 
+                                     input.closest('.freebirdFormviewerComponentsQuestionBaseRoot') ||
+                                     input.closest('.Qr7Oae');
+            if (questionContainer) {
+                const questionText = questionContainer.querySelector(
+                    '[role="heading"], ' +
+                    '.freebirdFormviewerComponentsQuestionBaseTitle, ' +
+                    '.M7eMe, ' +  // Question title class
+                    '.z12JJ'      // Another question title class
+                );
+                if (questionText) {
+                    labelText = questionText.textContent.trim();
+                }
+            }
+        }
+        
+        // Method 4: aria-label or placeholder
+        if (!labelText) {
+            labelText = input.getAttribute('aria-label') || input.placeholder || '';
+        }
+        
+        // Method 5: Previous sibling text
+        if (!labelText && input.previousElementSibling) {
+            const prev = input.previousElementSibling;
+            if (prev.tagName === 'LABEL' || prev.tagName === 'SPAN' || prev.tagName === 'DIV') {
+                labelText = prev.textContent.trim();
+            }
+        }
+        
+        // Clean up label text
+        labelText = labelText.replace(/\s+/g, ' ').trim();
+        // Remove asterisks (required field markers)
+        labelText = labelText.replace(/\s*\*\s*$/, '').trim();
+        
+        // Skip if we've already seen this label (avoid duplicates)
+        if (labelText && seenLabels.has(labelText.toLowerCase())) {
+            return;
+        }
+        
+        if (labelText) {
+            seenLabels.add(labelText.toLowerCase());
+            
+            // Store element reference for later matching
+            input.dataset.survsayLabel = labelText;
+            
+            fields.push({ 
+                label: labelText,
+                type: input.tagName.toLowerCase(), 
+                inputType: input.type || 'text'
+            });
+        }
     });
-    return { fields };
+    
+    console.log('Survsay: Analyzed form schema:', fields);
+    return { fields, isGoogleForm };
 }
 
 function addFieldGlow(element, isProcessing = true) {
@@ -511,31 +597,95 @@ function addFieldGlow(element, isProcessing = true) {
 }
 
 function fillForm(data, form) {
-    if (!data || !data.structured || !form) return;
+    console.log('Survsay: fillForm called with:', data);
+    if (!data || !data.structured || !form) {
+        console.log('Survsay: fillForm - missing data or form', { hasData: !!data, hasStructured: !!data?.structured, hasForm: !!form });
+        return;
+    }
 
-    for (const [name, value] of Object.entries(data.structured)) {
-        const elements = form.querySelectorAll(`[name="${name}"]`);
-        if (elements.length === 0) continue;
+    console.log('Survsay: Filling fields:', Object.keys(data.structured));
+    
+    // Build a map of label -> element for quick lookup
+    const labelToElement = new Map();
+    form.querySelectorAll('input, textarea, select').forEach(input => {
+        if (input.type === 'hidden' || input.type === 'submit' || input.type === 'button') return;
+        
+        // Check if we stored the label during analysis
+        if (input.dataset.survsayLabel) {
+            labelToElement.set(input.dataset.survsayLabel.toLowerCase(), input);
+        }
+    });
 
-        const el = elements[0];
+    for (const [label, value] of Object.entries(data.structured)) {
+        if (!label || value === undefined || value === null) continue;
+        
+        let el = null;
+        
+        // Method 1: Direct label match from our stored data
+        el = labelToElement.get(label.toLowerCase());
+        
+        // Method 2: Try partial label match
+        if (!el) {
+            for (const [storedLabel, element] of labelToElement) {
+                if (storedLabel.includes(label.toLowerCase()) || label.toLowerCase().includes(storedLabel)) {
+                    el = element;
+                    break;
+                }
+            }
+        }
+        
+        // Method 3: Traditional selectors as fallback
+        if (!el) {
+            const selectors = [
+                `[name="${label}"]`,
+                `#${CSS.escape(label)}`,
+                `[aria-label="${label}" i]`,
+                `[placeholder="${label}" i]`
+            ];
+            for (const selector of selectors) {
+                try {
+                    el = form.querySelector(selector);
+                    if (el) break;
+                } catch (e) { /* invalid selector */ }
+            }
+        }
 
+        console.log(`Survsay: Field "${label}" = "${value}", found element:`, !!el);
+        
+        if (!el) continue;
+
+        // Fill the field based on type
         if (el.tagName === 'SELECT') {
-            const option = Array.from(el.options).find(o => o.text.toLowerCase() === String(value).toLowerCase());
+            const option = Array.from(el.options).find(o => 
+                o.text.toLowerCase() === String(value).toLowerCase() ||
+                o.value.toLowerCase() === String(value).toLowerCase()
+            );
             if (option) {
                 el.value = option.value;
+                el.dispatchEvent(new Event('change', { bubbles: true }));
                 addFieldGlow(el, false);
             }
         } else if (el.type === 'radio') {
-            const radioToSelect = Array.from(elements).find(r => r.value.toLowerCase() === String(value).toLowerCase());
+            // Find all radios with same name and select matching one
+            const radios = form.querySelectorAll(`input[type="radio"][name="${el.name}"]`);
+            const radioToSelect = Array.from(radios).find(r => 
+                r.value.toLowerCase() === String(value).toLowerCase()
+            );
             if (radioToSelect) {
                 radioToSelect.checked = true;
+                radioToSelect.dispatchEvent(new Event('change', { bubbles: true }));
                 addFieldGlow(radioToSelect, false);
             }
         } else if (el.type === 'checkbox') {
             el.checked = Boolean(value);
+            el.dispatchEvent(new Event('change', { bubbles: true }));
             addFieldGlow(el, false);
         } else {
+            // Text input, textarea, etc.
             el.value = value;
+            // Dispatch events to trigger any listeners (important for Google Forms)
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
             addFieldGlow(el, false);
         }
     }
