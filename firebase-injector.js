@@ -1,10 +1,7 @@
-// firebase-injector.js - Injects Firebase SDK with Gemini Developer API into page context
+// firebase-injector.js - Firebase Gemini for LLM processing (extraction, rewriting, simplification)
+// Transcription is now handled by ElevenLabs Scribe v2
 
 (function () {
-  let firebaseReady = false;
-  let firebaseModel = null;
-
-  // Create and inject Firebase SDK module script
   const script = document.createElement('script');
   script.type = 'module';
   script.textContent = `
@@ -23,52 +20,22 @@
     
     try {
       const app = initializeApp(firebaseConfig);
-      console.log('Survsay [Firebase Injector]: Firebase app initialized');
+      console.log('Survsay [Firebase]: App initialized');
       
       const ai = getAI(app, { backend: new GoogleAIBackend() });
-      console.log('Survsay [Firebase Injector]: Gemini Developer API initialized');
-      
       const model = getGenerativeModel(ai, { model: "gemini-2.5-flash" });
-      console.log('Survsay [Firebase Injector]: Generative model created (gemini-2.5-flash)');
+      console.log('Survsay [Firebase]: Gemini model ready');
       
-      // Expose to global scope for content scripts to access
-      window.__survsay_firebase_app = app;
-      window.__survsay_firebase_ai = ai;
       window.__survsay_firebase_model = model;
       window.__survsay_firebase_ready = true;
       
-      // Listen for transcription requests from content script
+      // Listen for LLM processing requests
       window.addEventListener('message', async (event) => {
-        if (event.data.action === 'SURVSAY_TRANSCRIBE_AUDIO') {
-          try {
-            console.log('Survsay [Firebase Injector]: Received transcription request');
-            const base64Audio = event.data.audioBase64;
-            
-            const result = await model.generateContent([
-              { text: 'Transcribe this audio. Return ONLY the transcribed text in the ORIGINAL LANGUAGE SPOKEN. Do NOT translate. Do NOT add explanations. Just the text.' },
-              { inlineData: { data: base64Audio, mimeType: 'audio/webm' } }
-            ]);
-            
-            const transcription = result.response.text();
-            console.log('Survsay [Firebase Injector]: Transcription complete:', transcription.substring(0, 100) + '...');
-            
-            // Send result back to content script
-            window.postMessage({
-              action: 'SURVSAY_FIREBASE_TRANSCRIPTION_RESULT',
-              result: transcription
-            }, '*');
-          } catch (error) {
-            console.error('Survsay [Firebase Injector]: Transcription failed:', error);
-            window.postMessage({
-              action: 'SURVSAY_FIREBASE_TRANSCRIPTION_RESULT',
-              error: error.message
-            }, '*');
-          }
-        }
         
+        // Form data extraction from transcription
         if (event.data.action === 'SURVSAY_PROCESS_TEXT_FIREBASE') {
           try {
-            console.log('Survsay [Firebase Injector]: Received text processing request (Layer 2)');
+            console.log('Survsay [Firebase]: Processing form extraction request');
             const { text, schema, context } = event.data;
 
             const prompt = \`
@@ -94,15 +61,21 @@
             
             const result = await model.generateContent(prompt);
             let jsonString = result.response.text();
-            console.log('Survsay [Firebase Injector]: Firebase extraction complete:', jsonString.substring(0, 100) + '...');
+            console.log('Survsay [Firebase]: Extraction complete');
             
-            // Clean the response to ensure it's valid JSON
+            // Clean markdown formatting if present
             if (jsonString.includes('\\\`\\\`\\\`json')) {
               const jsonMatch = jsonString.match(/\\\`\\\`\\\`json\\s*([\\s\\S]*?)\\s*\\\`\\\`\\\`/);
               if (jsonMatch) {
                 jsonString = jsonMatch[1].trim();
               }
+            } else if (jsonString.includes('\\\`\\\`\\\`')) {
+              const jsonMatch = jsonString.match(/\\\`\\\`\\\`\\s*([\\s\\S]*?)\\s*\\\`\\\`\\\`/);
+              if (jsonMatch) {
+                jsonString = jsonMatch[1].trim();
+              }
             }
+            
             const json = JSON.parse(jsonString);
 
             window.postMessage({
@@ -110,7 +83,7 @@
               result: json
             }, '*');
           } catch (error) {
-            console.error('Survsay [Firebase Injector]: Firebase text processing failed:', error);
+            console.error('Survsay [Firebase]: Extraction failed:', error);
             window.postMessage({
               action: 'SURVSAY_FIREBASE_EXTRACTION_RESULT',
               error: error.message
@@ -118,17 +91,18 @@
           }
         }
         
+        // Text rewriting (for rewriter feature and simplify mode)
         if (event.data.action === 'SURVSAY_REWRITE_TEXT_FIREBASE') {
-            try {
+          try {
             const { text, tone, length, context, channel } = event.data;
-                console.log(\`Survsay [Firebase Injector]: Received rewrite request with tone '\${tone}' and length '\${length}'\`);
+            console.log('Survsay [Firebase]: Rewrite request - tone:', tone, 'length:', length);
 
-                let lengthInstruction = '';
-                if (length === 'shorter') {
-                    lengthInstruction = ' Make the text shorter.';
-                } else if (length === 'longer') {
-                    lengthInstruction = ' Make the text longer.';
-                }
+            let lengthInstruction = '';
+            if (length === 'shorter') {
+              lengthInstruction = ' Make the text shorter.';
+            } else if (length === 'longer') {
+              lengthInstruction = ' Make the text longer.';
+            }
 
             let contextHint = '';
             if (context && context.instructions) {
@@ -139,27 +113,27 @@
 
 Text: "\${text}"\`;
 
-                const result = await model.generateContent(prompt);
-                const rewrittenText = result.response.text();
-                console.log('Survsay [Firebase Injector]: Firebase rewrite complete:', rewrittenText.substring(0, 100) + '...');
+            const result = await model.generateContent(prompt);
+            const rewrittenText = result.response.text();
+            console.log('Survsay [Firebase]: Rewrite complete');
 
-                window.postMessage({
-                    action: 'SURVSAY_FIREBASE_REWRITE_RESULT',
-                    result: rewrittenText,
-                    channel
-                }, '*');
-            } catch (error) {
-                console.error('Survsay [Firebase Injector]: Firebase rewrite failed:', error);
-                window.postMessage({
-                    action: 'SURVSAY_FIREBASE_REWRITE_RESULT',
-                    error: error.message,
-                    channel: event.data.channel
-                }, '*');
-            }
+            window.postMessage({
+              action: 'SURVSAY_FIREBASE_REWRITE_RESULT',
+              result: rewrittenText,
+              channel
+            }, '*');
+          } catch (error) {
+            console.error('Survsay [Firebase]: Rewrite failed:', error);
+            window.postMessage({
+              action: 'SURVSAY_FIREBASE_REWRITE_RESULT',
+              error: error.message,
+              channel: event.data.channel
+            }, '*');
+          }
         }
 
+        // Firebase availability query
         if (event.data.action === 'SURVSAY_QUERY_FIREBASE') {
-          console.log('Survsay [Firebase Injector]: Received Firebase availability query');
           window.postMessage({
             action: 'SURVSAY_FIREBASE_READY',
             ready: true
@@ -167,36 +141,30 @@ Text: "\${text}"\`;
         }
       });
       
-      console.log('Survsay [Firebase Injector]: Firebase initialized and ready');
+      console.log('Survsay [Firebase]: Ready for LLM processing');
       
-      // ✅ Send postMessage to notify content script (crosses isolated world boundary)
+      // Notify content script that Firebase is ready
       window.postMessage({
         action: 'SURVSAY_FIREBASE_READY',
         ready: true
       }, '*');
-      console.log('Survsay [Firebase Injector]: Ready postMessage sent to content script');
       
-      // ✅ Dispatch custom event to signal completion (works across module boundary)
       window.dispatchEvent(new CustomEvent('survsay-firebase-ready'));
-      console.log('Survsay [Firebase Injector]: Ready event dispatched');
       
     } catch (error) {
-      console.error('Survsay [Firebase Injector]: Initialization failed:', error);
+      console.error('Survsay [Firebase]: Initialization failed:', error);
       window.__survsay_firebase_ready = false;
       window.dispatchEvent(new CustomEvent('survsay-firebase-failed'));
     }
   `;
   document.head.appendChild(script);
-  console.log('Survsay [Firebase Injector]: Firebase SDK module injected into page');
+  console.log('Survsay [Firebase]: Injector loaded');
 
-  // Listen for the ready event and set the flag in the outer scope
   window.addEventListener('survsay-firebase-ready', () => {
     window.__survsay_firebase_injector_complete = true;
-    console.log('Survsay [Firebase Injector]: Completion flag set in main window scope');
   }, { once: true });
 
   window.addEventListener('survsay-firebase-failed', () => {
     window.__survsay_firebase_injector_complete = false;
-    console.log('Survsay [Firebase Injector]: Failed flag set in main window scope');
   }, { once: true });
 })();

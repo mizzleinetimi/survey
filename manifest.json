@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Survsay",
-  "description": "Fill forms with your voice. Powered by on-device AI.",
-  "version": "0.1.0",
+  "description": "Fill forms with your voice. Powered by ElevenLabs Scribe v2.",
+  "version": "0.2.0",
   "icons": {
     "16": "logo.PNG",
     "32": "logo.PNG",
@@ -27,7 +27,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["firebase-config.js", "firebaseAI.js", "content_script.js"],
+      "js": ["elevenlabs.js", "firebase-config.js", "firebaseAI.js", "content_script.js"],
       "run_at": "document_idle"
     }
   ],
@@ -35,7 +35,7 @@
     {
       "resources": [
         "tailwind.css",
-        "inpage.js",
+        "elevenlabs.js",
         "firebase-config.js",
         "firebaseAI.js",
         "firebase-injector.js",
@@ -45,6 +45,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://www.googleapis.com https://www.gstatic.com https://firebaseinstallations.googleapis.com https://identitytoolkit.googleapis.com https://generativelanguage.googleapis.com https://firebaseremoteconfig.googleapis.com; object-src 'self'"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://api.elevenlabs.io https://www.googleapis.com https://www.gstatic.com https://firebaseinstallations.googleapis.com https://identitytoolkit.googleapis.com https://generativelanguage.googleapis.com https://firebaseremoteconfig.googleapis.com; object-src 'self'"
   }
 }

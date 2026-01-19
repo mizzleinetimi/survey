@@ -7,6 +7,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const rewriteToneDD = document.getElementById('rewrite-tone');
     const rewriteLengthDD = document.getElementById('rewrite-length');
     const resetButton = document.getElementById('reset-settings');
+    const apiKeyInput = document.getElementById('elevenlabs-api-key');
+    const apiKeyStatus = document.getElementById('api-key-status');
 
     const DEFAULTS = {
         micEnabled: true,
@@ -15,7 +17,8 @@ document.addEventListener('DOMContentLoaded', () => {
         language: 'en-US',
         rewriteTone: 'original',
         rewriteLength: 'original',
-        simplifyMode: false
+        simplifyMode: false,
+        elevenlabsApiKey: ''
     };
 
     // --- Dropdown helpers ---
@@ -76,6 +79,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('click', closeAllDropdowns);
 
+    // Update API key status display
+    function updateApiKeyStatus(key) {
+        if (!key) {
+            apiKeyStatus.textContent = 'Required for voice transcription';
+            apiKeyStatus.className = 'api-key-status';
+        } else if (key.length < 20) {
+            apiKeyStatus.textContent = 'Key looks too short';
+            apiKeyStatus.className = 'api-key-status invalid';
+        } else {
+            apiKeyStatus.textContent = 'Key saved ✓';
+            apiKeyStatus.className = 'api-key-status valid';
+        }
+    }
+
     // Load settings from storage and update the UI
     function loadSettings() {
         chrome.storage.sync.get(DEFAULTS, (settings) => {
@@ -86,6 +103,12 @@ document.addEventListener('DOMContentLoaded', () => {
             setDropdownValue('transcription-language', settings.language);
             setDropdownValue('rewrite-tone', settings.rewriteTone);
             setDropdownValue('rewrite-length', settings.rewriteLength);
+            
+            // Load API key
+            if (apiKeyInput) {
+                apiKeyInput.value = settings.elevenlabsApiKey || '';
+                updateApiKeyStatus(settings.elevenlabsApiKey);
+            }
         });
     }
 
@@ -109,6 +132,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
         });
+    }
+
+    // Save API key separately (with debounce)
+    let apiKeySaveTimeout = null;
+    function saveApiKey() {
+        clearTimeout(apiKeySaveTimeout);
+        apiKeySaveTimeout = setTimeout(() => {
+            const key = apiKeyInput.value.trim();
+            chrome.storage.sync.set({ elevenlabsApiKey: key }, () => {
+                console.log('Survsay: API key saved.');
+                updateApiKeyStatus(key);
+            });
+        }, 500);
     }
 
     // Reset settings to default values
@@ -139,6 +175,11 @@ document.addEventListener('DOMContentLoaded', () => {
     rewriteToneDD.addEventListener('change', saveSettings);
     rewriteLengthDD.addEventListener('change', saveSettings);
     resetButton.addEventListener('click', resetSettings);
+    
+    // API key input listener
+    if (apiKeyInput) {
+        apiKeyInput.addEventListener('input', saveApiKey);
+    }
 
     // Listen for CSP block messages from the content script
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -163,6 +204,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     loadSettings();
                 }
             });
+        } else {
+            // No active tab, just load settings
+            loadSettings();
         }
     });
 });

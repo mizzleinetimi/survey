@@ -1,52 +1,85 @@
-# Survsay — Chrome Extension (Prototype)
+# Survsay — Chrome Extension
 
-Survsay is a privacy-first Chrome Extension prototype that demonstrates a client-side flow to record audio, transcribe it with an on-device AI (Gemini Nano), map the transcription to a form schema, and auto-fill web forms.
+Survsay is a privacy-conscious Chrome Extension that helps users fill web forms using their voice. It uses ElevenLabs Scribe v2 for fast, accurate transcription and Firebase Gemini for intelligent form field extraction.
 
-## ⚠️ Requirements
+## Features
 
-**This extension requires Gemini Nano (Chrome's on-device AI) to work.**
+- **Voice-to-Form Filling**: Click the mic, speak your information naturally, and watch fields auto-fill
+- **Simplify Mode**: Rewrites confusing form labels into plain, friendly language (accessibility feature)
+- **Smart Text Rewriting**: Improves your written responses with AI-powered tone and clarity adjustments
+- **90+ Language Support**: ElevenLabs Scribe v2 supports transcription in over 90 languages
 
-- Chrome version 127 or later with Gemini Nano enabled
-- Device must be eligible for on-device AI models
-- Enable "Prompt API for Gemini Nano" in `chrome://flags`
+## Requirements
+
+- Chrome browser (any recent version)
+- ElevenLabs API key (get one free at [elevenlabs.io](https://elevenlabs.io))
 
 ## How It Works
 
-This repository contains a working UI and audio recording flow that uses:
+1. **ElevenLabs Scribe v2** — Transcribes your voice recording with state-of-the-art accuracy (~150ms latency)
+2. **Firebase Gemini** — Extracts structured data from the transcription and maps it to form fields
+3. **DOM Manipulation** — Automatically fills form fields with visual feedback
 
-1. **Web Speech API** - Captures real-time transcription while you speak
-2. **Gemini Nano (Prompt API)** - Extracts structured data from transcription
-3. **DOM Manipulation** - Automatically fills form fields
+## Installation
 
-The extension sends audio to the active tab where the model runs locally on the user's device.
+1. Clone or download this repository
+2. Go to `chrome://extensions` in Chrome
+3. Enable "Developer Mode" (top right)
+4. Click "Load unpacked" and select this folder
+5. Click the Survsay icon and enter your ElevenLabs API key
 
-Files added:
+## Usage
 
-- `manifest.json` — extension manifest (MV3)
-- `service_worker.js` — background worker (minimal messaging). AI calls are run in-page via the Prompt API per browser docs.
-- `content_script.js` — injects floating microphone, analyzes forms, records audio, fills fields
-- `popup.html` / `popup.js` — small popup with notes and README link
-- `tailwind.css` — small utility CSS matching Survsay branding
+1. Navigate to any page with a form
+2. Hover over the form to reveal the Survsay mic button
+3. Click the mic and speak your information (e.g., "My name is John Smith, email john@example.com, phone 555-1234")
+4. Click again to stop recording
+5. Watch as fields auto-fill with a satisfying glow animation
 
-Important: Gemini Nano / Prompt API notes
+## Architecture
 
-**This extension ONLY works on devices with Gemini Nano support.**
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    TRANSCRIPTION                            │
+│  Layer 1: ElevenLabs Scribe v2 (fast, accurate STT)        │
+│  Layer 2: Web Speech API (offline fallback)                 │
+└─────────────────────────────────────────────────────────────┘
+                            ↓
+                      [transcript text]
+                            ↓
+┌─────────────────────────────────────────────────────────────┐
+│                    LLM PROCESSING                           │
+│  Firebase Gemini 2.5 Flash                                  │
+│  • Form data extraction (transcript → JSON)                 │
+│  • Text rewriting (tone/length adjustment)                  │
+│  • Label simplification (accessibility)                     │
+└─────────────────────────────────────────────────────────────┘
+```
 
-1. The Prompt API must run in page context. This extension injects `inpage.js` into each page so the Prompt API (`LanguageModel`) can be used directly.
-2. The model may need to be downloaded the first time it's used. Check the page console for download progress. The extension's in-page session monitor logs download progress.
-3. If your device is not eligible for Gemini Nano, the extension will show an error message and will not function.
-4. Web Speech API is used for real-time transcription, but Gemini Nano is required for form data extraction.
+## Files
 
-Quick test (developer):
+- `manifest.json` — Extension manifest (MV3)
+- `content_script.js` — Main logic: mic buttons, recording, form filling, rewriter
+- `elevenlabs.js` — ElevenLabs Scribe v2 transcription module
+- `firebase-injector.js` — Firebase Gemini for LLM processing
+- `popup.html/js` — Settings UI (API key, mic position, language, etc.)
+- `service_worker.js` — Background worker for health checks
 
-1. Load the extension in Chrome: go to chrome://extensions, enable Developer Mode, "Load unpacked", and select this folder.
-2. **Verify Gemini Nano is available**: Check console for "Gemini Nano is available! ✅"
-3. Open any page with a form. Click the floating microphone in the lower-right, give microphone permission, speak, stop recording.
-4. The form should be filled with the model's structured output when the page is active and Gemini Nano is ready.
+## Settings
 
-Next steps I can implement for you:
+- **ElevenLabs API Key**: Required for voice transcription
+- **Mic Position**: Where the floating mic appears relative to forms
+- **Language**: Transcription language (English, Spanish, etc.)
+- **Simplify Mode**: Makes form labels easier to read
+- **Rewriter Tone/Length**: Customize how text gets rewritten
 
-- Add multi-language support for transcription
-- Improve AI prompts for better form field mapping
-- Add unit tests for schema extraction and mapping logic
-- Improve UI: add a settings page in popup for language, model selection, and microphone sensitivity
+## Privacy
+
+- Audio is sent to ElevenLabs for transcription (not stored)
+- Transcribed text is processed by Firebase Gemini for form extraction
+- No data is stored on external servers beyond processing
+- Web Speech API fallback works entirely offline
+
+## License
+
+MIT
